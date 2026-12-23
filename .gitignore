@@ -6,3 +6,5 @@ Thumbs.db
 *.log
 # hasła i klucze
 .env
+# zależności testów
+node_modules/

@@ -16,7 +16,7 @@ Pierwszeństwo przy sprzeczności: decyzja właściciela, potem specyfikacja, po
 - Mów wprost, czego nie sprawdziłeś.
 
 ## Technika
-- Czysty HTML, CSS i JavaScript, bez kompilacji. Nowe zależności tylko za zgodą.
+- Czysty HTML, CSS i JavaScript, bez kompilacji. Nowe zależności tylko za zgodą (jest jedna: Playwright, tylko do testów).
 - Dane w `localStorage`, klucz `kosci.v1`. Zmiana formatu wymaga zgodności ze starymi danymi i kopiami JSON.
 - Aplikacja działa offline; nie ładuj nic z zewnętrznych serwerów.
 - Publikacja: GitHub Pages z gałęzi `main`.
@@ -29,11 +29,12 @@ Pierwszeństwo przy sprzeczności: decyzja właściciela, potem specyfikacja, po
 | Strona i instalacja | `index.html`, `manifest.webmanifest` |
 | Offline | `sw.js` |
 | Opis | `README.md` |
+| Testy | `tests/`, `package.json` |
 
 ## Testy
-- Testów automatycznych nie ma.
+- Testy automatyczne: `npm test` (przed pierwszym razem `npm install` i `npx playwright install chromium`).
 - Minimum przed oddaniem zmiany: `node --check app.js`, potem `python3 -m http.server 8000` i rozegranie krótkiej gry w przeglądarce. Sprawdź punktację, zapis po odświeżeniu oraz zapis i wczytanie kopii.
-- Pierwsza zmiana punktacji lub formatu danych powinna dodać test.
+- Zmiana punktacji lub formatu danych powinna dodać test.
 
 ## Nowa wersja
 1. Podnieś `APP_VERSION` w `app.js` i numer `CACHE` w `sw.js` (`kosci-vN`). To dwa osobne numery.

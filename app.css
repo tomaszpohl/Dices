@@ -335,3 +335,13 @@ button.sec-bar:active { background: #DADDEB; }
 .hw-bar { height: 8px; border-radius: 4px; background: rgba(20, 24, 41, .18); overflow: hidden; }
 .hw-bar span { display: block; height: 100%; border-radius: 4px; background: #fff; }
 .hw-row.lead .hw-bar span { background: var(--ink); }
+
+/* ---------- v1.4: przypomnienie o kopii ---------- */
+.remind { display: flex; align-items: center; gap: 8px; padding: 10px 6px 10px 16px; border-radius: 18px; background: var(--primary-soft); border: 2px solid var(--primary); }
+.remind-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.remind-text b { font-size: 15px; }
+.remind-text span { font-size: 13px; color: var(--muted-2); }
+.remind-save { min-height: 44px; padding: 0 16px; border: 0; border-radius: 14px; background: var(--primary); color: #fff; font-weight: 700; }
+.remind-hide { width: 44px; height: 44px; flex: none; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; padding: 0; border-radius: 12px; }
+/* na niskim ekranie z przypomnieniem i grą w toku ekran główny daje się przewinąć */
+.screen.home { overflow-x: hidden; overflow-y: auto; }
