@@ -1,6 +1,6 @@
 /* Service worker – działanie offline.
    Po każdej zmianie plików aplikacji podnieś numer wersji, żeby telefony pobrały nową wersję. */
-const CACHE = 'kosci-v8';
+const CACHE = 'kosci-v9';
 const ASSETS = [
   './',
   './index.html',
