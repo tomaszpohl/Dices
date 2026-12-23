@@ -1,0 +1,8 @@
+# kopie danych z aplikacji
+kosci-kopia-*.json
+# pliki systemowe i edytorów
+.DS_Store
+Thumbs.db
+*.log
+# hasła i klucze
+.env
