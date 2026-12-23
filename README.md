@@ -22,11 +22,12 @@ Po pierwszym otwarciu aplikacja działa bez internetu.
 
 ## Aktualizacja aplikacji
 
-1. Zmień pliki i **podnieś wersję** w `sw.js`:
+1. Zmień pliki i podnieś **oba numery** (są niezależne):
    ```js
-   const CACHE = 'kosci-v9';   // było kosci-v8
+   const CACHE = 'kosci-v10';      // sw.js, było kosci-v9
+   const APP_VERSION = '1.6';      // app.js, było 1.5 (widać go w Ustawieniach)
    ```
-   Bez tego zainstalowane telefony zostaną przy starej wersji.
+   Bez zmiany `CACHE` zainstalowane telefony zostaną przy starej wersji.
 2. W repozytorium: **Add file → Upload files**, przeciągnij zmienione pliki, **Commit changes**. GitHub Pages opublikuje je w 1–2 minuty.
 3. Na telefonie zamknij i otwórz aplikację (czasem dwa razy), żeby wczytała nową wersję.
 
@@ -58,21 +59,9 @@ Wymagają Node.js. Jednorazowo: `npm install` i `npx playwright install chromium
 - Dane nie synchronizują się między urządzeniami. Żeby przenieść je na inny telefon, zapisz kopię w Ustawieniach i wczytaj ją na drugim urządzeniu.
 - Regularnie zapisuj kopię danych do pliku – to jedyne zabezpieczenie przed utratą gier.
 
-## Zasady zaimplementowane w aplikacji
+## Jak działa aplikacja
 
-- Góra (1–6) wpisywana jako punkty, może być ujemna. Bonus po wypełnieniu całej góry: suma ≥ 9 → +50, 0–8 → 0, < 0 → −50.
-- Dół (1P, 2P, T, MS, DS, F, K, P, Sz) odblokowuje się dla wszystkich, gdy każdy gracz ma co najmniej 3 wyniki z góry – wtedy rozwija się sam i zostaje odblokowany do końca gry; na dole nie da się wpisać wartości ujemnej.
-- Tabela ma zwijane sekcje „Góra” i „Dół”. Góra zwija się sama po wypełnieniu wszystkich jej pól (pasek „Wszystko wpisane”) i można ją rozwinąć w każdej chwili; po usunięciu wyniku z góry zostaje tak, jak jest.
-- „Nie zrobiono” wpisuje 0. Wpisane pole można zmienić albo usunąć („Usuń wynik”, bez pytania) aż do zakończenia gry.
-- „Zakończ grę” jest aktywne po wypełnieniu wszystkich pól i pyta o potwierdzenie (po zakończeniu wyników nie można już poprawić); potem pokazuje się ranking (remisy dzielą miejsce).
-- Niedokończoną grę można kontynuować z ekranu głównego. Nowa gra przy niedokończonej pyta o jej porzucenie; porzucona gra jest usuwana dopiero po „Rozpocznij grę”.
-- „Zagraj jeszcze raz” na ekranie wyników zaczyna grę z tym samym składem i kolejnością.
-- Przycisk „wstecz” w telefonie zamyka panel wpisu. Na tabeli gry ekran nie gaśnie, jeśli telefon na to pozwala.
-- Przypomnienie o kopii na ekranie głównym: gdy 3 zakończone gry nie są w kopii albo minęło 30 dni i jest choć jedna taka gra.
-- Nazwy graczy są wymagane i nie mogą się powtarzać w jednej grze (wielkość liter bez znaczenia).
-- Statystyki liczone są tylko z zakończonych gier. Zakładka „Porównanie”: liczba zwycięstw wybranych graczy w grach rozegranych dokładnie w tym składzie (remis na 1. miejscu nie jest zwycięstwem).
-- Nowa gra startuje z 2 graczami; błędne nazwy pokazują czerwony pasek „Popraw nazwę gracza / nazwy graczy, aby rozpocząć grę”.
-- W tabeli gry niewpisane pola, które gracz może już wypełnić, są podświetlone na czerwono.
-- Historia gier: zakończone gry od najnowszej, filtr „Szukaj gracza” – wybrani gracze jako „pigułki”, lista pokazuje gry, w których grali wszyscy wybrani; przy co najmniej 2 wybranych graczach nad listą jest karta „Zwycięstwa w tym składzie” (zwycięstwa każdego, remisy, wygrane innych graczy), podgląd gry tylko do odczytu. Gracz z najwyższym wynikiem (przy remisie – wszyscy) jest wyróżniony na żółto w liście i w podglądzie.
-- Ustawienia (ikona zębatki): miejsce zapisu danych, data ostatniej kopii („brak”, dopóki nie zapiszesz pierwszej), wersja aplikacji, kopia danych.
-- Kopia danych to plik `.json` (np. `kosci-kopia-2026-11-01-1823.json`) z graczami i zakończonymi grami, bez gry w toku. Wczytanie kopii pyta o potwierdzenie i **zastępuje** wszystkie dane, także grę w toku. Data ostatniej kopii zmienia się tylko przy zapisie.
+- **Gracze i punkty:** od 2 do 99 graczy; punkty wpisuje się ręcznie, a bonus z góry, sumy i miejsca liczy aplikacja.
+- **Jedna gra w toku:** zapisuje się sama i można do niej wrócić z ekranu głównego.
+- **Historia i statystyki:** tylko zakończone gry; zakończonej gry nie można poprawić.
+- **Kopia danych:** plik `.json` z graczami i zakończonymi grami. Wczytanie kopii **zastępuje** wszystkie dane, także grę w toku.

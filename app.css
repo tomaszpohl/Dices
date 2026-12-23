@@ -53,15 +53,11 @@ a { text-decoration: none; color: inherit; }
 }
 .btn-primary { background: var(--primary); color: #fff; }
 .btn-outline { background: #fff; color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); }
-.btn-yellow { background: var(--yellow); color: var(--ink); }
 .btn:disabled { background: var(--line); color: var(--muted-2); box-shadow: none; cursor: default; }
 .btn-big { min-height: 68px; border-radius: 20px; font-size: 20px; justify-content: space-between; }
-.btn-col { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; min-width: 0; }
-.btn-sub { font-family: var(--text); font-weight: 500; font-size: 13px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 250px; }
 
 .footer { flex: none; padding: 12px 20px calc(24px + var(--safe-bottom)); border-top: 1px solid var(--line); background: var(--bg); display: flex; flex-direction: column; gap: 8px; }
 .note { font-size: 13px; color: var(--muted); text-align: center; margin: 0; }
-.err-text { font-size: 13px; color: var(--neg); font-weight: 600; text-align: center; margin: 0; }
 
 /* ---------- ekran główny ---------- */
 .home { padding: calc(48px + var(--safe-top)) 24px calc(32px + var(--safe-bottom)); }
@@ -116,7 +112,6 @@ a { text-decoration: none; color: inherit; }
 .tcell { flex: 1 0 92px; width: 92px; display: flex; align-items: center; justify-content: center; border: 0; border-right: 1px solid var(--line); background: #fff; padding: 0; font-family: var(--head); font-weight: 700; font-size: 18px; color: var(--ink); }
 .tcell.empty { background: #FDECEA; font-weight: 800; font-size: 22px; color: var(--neg); }
 .tcell.neg { color: var(--neg); }
-.tcell.locked { background: var(--locked); cursor: default; }
 .trow.sum .tlab, .trow.sum .tcell { background: var(--primary-soft); color: var(--primary); }
 .trow.sum .tlab, .trow.total .tlab { font-size: 11px; }
 .trow.sum .tcell { font-weight: 800; font-size: 19px; flex-direction: column; gap: 0; cursor: default; }
@@ -244,7 +239,7 @@ a { text-decoration: none; color: inherit; }
 .tile-avg { background: var(--yellow); }
 .tile-avg .tile-val { font-size: 32px; }
 .tile-plain { background: #fff; border: 1px solid var(--line); }
-.stats h2 { margin: 6px 0 0; font-family: var(--head); font-weight: 700; font-size: 18px; }
+.stats h2:not(.field-label) { margin: 6px 0 0; font-family: var(--head); font-weight: 700; font-size: 18px; }
 .stable { overflow: hidden; }
 .srow { display: flex; height: 44px; align-items: center; border-bottom: 1px solid var(--line); }
 .srow:last-child { border-bottom: 0; }
@@ -345,3 +340,16 @@ button.sec-bar:active { background: #DADDEB; }
 .remind-hide { width: 44px; height: 44px; flex: none; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; padding: 0; border-radius: 12px; }
 /* na niskim ekranie z przypomnieniem i grą w toku ekran główny daje się przewinąć */
 .screen.home { overflow-x: hidden; overflow-y: auto; }
+
+/* ---------- v1.5: uszkodzone dane, dwie daty kopii ---------- */
+.damage { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 4px; padding: 14px 8px 14px 16px; border-radius: 18px; background: #FDECEA; border: 2px solid var(--neg); }
+.damage-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; padding-right: 8px; }
+.damage-text b { font-size: 15px; color: #8C1D18; }
+.damage-text span { font-size: 14px; line-height: 1.4; }
+.damage .remind-hide { margin-top: -8px; }
+.damage-more { min-height: 44px; padding: 0 16px; border-radius: 14px; background: var(--neg); color: #fff; font-weight: 700; display: flex; align-items: center; margin-right: 50%; white-space: nowrap; }
+.damage-card { border: 2px solid var(--neg); }
+.damage-card h2 { color: #8C1D18; }
+.damage-card .set-desc { font-size: 14px; margin-bottom: 4px; }
+.damage-card .btn + .btn { margin-top: 4px; }
+.set-line { height: 1px; background: var(--line); margin: 4px 0; }

@@ -53,4 +53,15 @@ async function enter(page, pi, f, digits) {
   await page.waitForSelector('.sheet', { state: 'detached' });
 }
 
-module.exports = { startServer, launch, readDb, readApp, seed, enter, typeNames, PLAYERS, activeGame, finishedGame };
+/* Odpowiada w oknie z pytaniem i czeka, aż ono zniknie */
+async function answer(page, yes) {
+  await page.click(`.dialog [data-r="${yes ? 1 : 0}"]`);
+  await page.waitForSelector('.dialog', { state: 'detached' });
+}
+/* Wybiera plik kopii w Ustawieniach (data: obiekt albo gotowy tekst) */
+async function chooseBackup(page, data) {
+  const text = typeof data === 'string' ? data : JSON.stringify(data);
+  await page.setInputFiles('#backup-file', { name: 'k.json', mimeType: 'application/json', buffer: Buffer.from(text) });
+}
+
+module.exports = { startServer, launch, readDb, readApp, seed, enter, answer, chooseBackup, typeNames, PLAYERS, activeGame, finishedGame };

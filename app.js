@@ -12,8 +12,8 @@ const LOW_NAMES = {
   '1P': 'Jedna para', '2P': 'Dwie pary', T: 'Trójka', MS: 'Mały strit', DS: 'Duży strit',
   F: 'Full', K: 'Kareta', P: 'Poker', Sz: 'Szansa'
 };
-const MIN_PLAYERS = 2, MAX_PLAYERS = 99, MAX_DIGITS = 3;
-const APP_VERSION = '1.4';
+const MIN_PLAYERS = 2, MAX_PLAYERS = 99, MAX_DIGITS = 3, MAX_NAME = 30;
+const APP_VERSION = '1.5';
 const BACKUP_APP = 'kosci', BACKUP_FORMAT = 1;
 
 /* Struktura danych w localStorage:
@@ -21,23 +21,61 @@ const BACKUP_APP = 'kosci', BACKUP_FORMAT = 1;
      games:   [{ id, date, finishedAt?, status: 'active' | 'finished', playerIds: [], scores: { [playerId]: [15 × liczba|null] } }],
      lastBackup: data ISO ostatniego zapisu kopii do pliku | null,
      loadedBackupAt?: data utworzenia ostatnio wczytanej kopii,
-     reminderHiddenAt?: kiedy ukryto przypomnienie o kopii }
-   Porzucona gra jest usuwana – nie trafia do statystyk. */
-let lastRaw = null;   // zapis, który to okno ostatnio odczytało lub zapisało
+     reminderHiddenAt?: kiedy ukryto przypomnienie o kopii,
+     damageHiddenAt?: kiedy ukryto komunikat o uszkodzonych danych }
+   Porzucona gra jest usuwana – nie trafia do statystyk.
+   Danych, których nie da się odczytać, aplikacja nie kasuje: każdy taki zapis trafia bez zmian pod osobny klucz
+   DAMAGED_PREFIX + data wykrycia. */
+const DAMAGED_PREFIX = 'kosci.uszkodzone.';
+let lastRaw = null;     // zapis, który to okno ostatnio odczytało lub zapisało
+let blockedAt = null;   // data wykrycia uszkodzonych danych, na których zachowanie zabrakło miejsca; blokuje zapis
 let db = load();
 
 function load() {
+  const start = { players: [], games: [], lastBackup: null };
+  try { lastRaw = localStorage.getItem(STORE_KEY); } catch (e) { return start; }
+  blockedAt = null;
+  if (lastRaw === null) return start;
+  const d = parseStored(lastRaw);
+  if (!d) {
+    const now = new Date().toISOString();
+    if (!keepDamaged(lastRaw, now)) blockedAt = now;
+    return start;
+  }
+  if (!('lastBackup' in d)) d.lastBackup = null;
+  return d;
+}
+/* Dane z telefonu albo null, gdy aplikacja nie może na nich działać. Sprawdza tylko budowę, nie wartości:
+   działających starych danych nie wolno odrzucić. */
+function parseStored(raw) {
+  let d;
+  try { d = JSON.parse(raw); } catch (e) { return null; }
+  if (!d || !Array.isArray(d.players) || !Array.isArray(d.games)) return null;
+  const fields = (s) => Array.isArray(s) && s.length === 15 && s.every((v) => v === null || typeof v === 'number');
+  const ok = d.players.every((p) => p && typeof p.id === 'string' && typeof p.name === 'string') &&
+    d.games.every((g) => g && Array.isArray(g.playerIds) && g.playerIds.length > 0 && g.scores && g.playerIds.every((pid) => fields(g.scores[pid])));
+  return ok ? d : null;
+}
+/* Zachowane uszkodzone zapisy, od najnowszego: [{ key, at }] */
+function damagedList() {
+  let keys = [];
+  try { keys = Object.keys(localStorage).filter((k) => k.startsWith(DAMAGED_PREFIX)).sort().reverse(); } catch (e) { /* brak dostępu do pamięci */ }
+  const list = keys.map((key) => ({ key, at: key.slice(DAMAGED_PREFIX.length) }));
+  return blockedAt ? [{ key: STORE_KEY, at: blockedAt }, ...list] : list;
+}
+/* Zwraca true, gdy zapis jest bezpieczny pod osobnym kluczem. Nigdy nie nadpisuje wcześniejszego. */
+function keepDamaged(raw, at) {
   try {
-    lastRaw = localStorage.getItem(STORE_KEY);
-    const d = JSON.parse(lastRaw);
-    if (d && Array.isArray(d.players) && Array.isArray(d.games)) {
-      if (!('lastBackup' in d)) d.lastBackup = null;
-      return d;
-    }
-  } catch (e) { /* uszkodzone dane – zaczynamy od zera */ }
-  return { players: [], games: [], lastBackup: null };
+    if (damagedList().some((x) => localStorage.getItem(x.key) === raw)) return true;
+    let t = Date.parse(at);
+    while (localStorage.getItem(DAMAGED_PREFIX + new Date(t).toISOString()) !== null) t += 1;
+    const key = DAMAGED_PREFIX + new Date(t).toISOString();
+    localStorage.setItem(key, raw);
+    return localStorage.getItem(key) === raw;
+  } catch (e) { return false; }
 }
 function save() {
+  if (blockedAt) { toast('Nie zapisano. Najpierw usuń uszkodzone dane w Ustawieniach'); return; }
   const raw = JSON.stringify(db);
   try { localStorage.setItem(STORE_KEY, raw); lastRaw = raw; }
   catch (e) { toast('Nie udało się zapisać danych na urządzeniu'); }
@@ -59,7 +97,7 @@ function outdated() {
 function showOtherWindowChange() {
   dismissSheet();
   // formularza „Nowa gra” nie rysujemy od nowa, żeby nie skasować wpisanych nazw
-  if (location.hash !== '#/nowa') route();
+  if (location.hash !== '#/nowa') { dismissDialog(false); route(); }
   toast('Dane zmieniły się w drugim oknie');
 }
 const refresh = () => { if (reloadIfChanged()) showOtherWindowChange(); };
@@ -104,7 +142,6 @@ function score(vals) {
   const down = low.reduce((a, v) => a + (v ?? 0), 0);
   return {
     raw, bonus, complete, up, down, all: up + down, topFilled,
-    unlocked: topFilled >= 3,
     filled: vals.filter((v) => v !== null).length
   };
 }
@@ -153,7 +190,7 @@ const ICON = {
   check: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>',
   chipX: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#141829" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   lockInfo:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2F35C9" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>',
-  download: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
+  download: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
   upload: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#141829" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5M5 20h14"/></svg>',
   play: '<svg width="28" height="28" viewBox="0 0 24 24" fill="#141829" aria-hidden="true"><path d="M8 5.5v13a1 1 0 001.5.86l10.5-6.5a1 1 0 000-1.72L9.5 4.64A1 1 0 008 5.5z"/></svg>',
   minus: (c) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>`,
@@ -182,8 +219,33 @@ function toast(msg) {
   toastTimer = setTimeout(() => t.remove(), 2600);
 }
 
-/* Okno potwierdzenia – zwraca Promise<boolean> */
+/* Panel wpisu i okno z pytaniem mają własny wpis w historii przeglądarki, więc „wstecz” zamyka tylko je.
+   Zamknięcie z poziomu aplikacji cofa ten wpis, a panel lub okno znika w obsłudze „popstate”.
+   Nigdy nie są otwarte jednocześnie, więc wystarcza im jedno oznaczenie. */
+const onSheetEntry = () => !!(history.state && history.state.sheet);
+window.addEventListener('popstate', () => {
+  if (onSheetEntry()) return;
+  closeSheet();
+  closeDialog();
+});
+
+/* Okno potwierdzenia – zwraca Promise<boolean>; „wstecz” oznacza „Anuluj” */
+let dialog = null;   // { answer, closing, close }
+function dismissDialog(answer) {
+  if (!dialog || dialog.closing) return;
+  dialog.answer = answer;
+  if (!onSheetEntry()) return closeDialog();
+  dialog.closing = true;
+  history.back();
+}
+function closeDialog() {
+  if (!dialog) return;
+  const d = dialog;
+  dialog = null;
+  d.close(d.answer);
+}
 function confirmDialog({ title, text, ok, cancel = 'Anuluj', danger = false }) {
+  closeDialog();
   return new Promise((resolve) => {
     const wrap = document.createElement('div');
     wrap.className = 'dialog-wrap';
@@ -191,15 +253,16 @@ function confirmDialog({ title, text, ok, cancel = 'Anuluj', danger = false }) {
       <h2 id="dlg-t">${title}</h2><p id="dlg-d">${text}</p>
       <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-r="1">${ok}</button>
       <button class="btn btn-outline" data-r="0">${cancel}</button></div>`;
-    const done = (r) => { wrap.remove(); document.removeEventListener('keydown', onKey); resolve(r); };
-    const onKey = (e) => { if (e.key === 'Escape') done(false); };
+    const onKey = (e) => { if (e.key === 'Escape') dismissDialog(false); };
+    dialog = { answer: false, closing: false, close: (r) => { wrap.remove(); document.removeEventListener('keydown', onKey); resolve(r); } };
     wrap.addEventListener('click', (e) => {
       const b = e.target.closest('[data-r]');
-      if (b) done(b.dataset.r === '1');
-      else if (e.target === wrap) done(false);
+      if (b) dismissDialog(b.dataset.r === '1');
+      else if (e.target === wrap) dismissDialog(false);
     });
     document.addEventListener('keydown', onKey);
     document.body.appendChild(wrap);
+    history.pushState({ sheet: true }, '');
     wrap.querySelector('[data-r="0"]').focus();
   });
 }
@@ -215,7 +278,7 @@ function go(path, replace = false) {
 }
 function route() {
   closeSheet();
-  document.querySelectorAll('.dialog-wrap').forEach((d) => d.remove());
+  closeDialog();
   const [page, arg] = location.hash.replace(/^#\/?/, '').split('/');
   syncWakeLock();
   switch (page) {
@@ -263,18 +326,36 @@ function renderHome() {
       <button class="remind-hide" id="remind-hide" aria-label="Ukryj do następnej zakończonej gry">${ICON.close}</button>
     </section>`;
   }
+  const damaged = damagedList();
+  let damage = '';
+  if (blockedAt || (damaged.length && time(damaged[0].at) > time(db.damageHiddenAt))) {
+    damage = `<section class="damage" role="alert">
+      <div class="damage-text"><b>${blockedAt ? 'Brak miejsca na zachowanie zapisu' : 'Nie udało się odczytać danych'}</b>
+        <span>${blockedAt ? 'Nie udało się odczytać danych. Nowe gry się nie zapiszą, żeby ich nie nadpisać. Zapisz uszkodzone dane do pliku, a potem je usuń.'
+    : 'Aplikacja zaczyna bez graczy i gier. Uszkodzony zapis jest zachowany.'}</span></div>
+      ${blockedAt ? '' : `<button class="remind-hide" id="damage-hide" aria-label="Ukryj komunikat">${ICON.close}</button>`}
+      <a class="damage-more" href="#/ustawienia">Co mogę zrobić?</a>
+    </section>`;
+  }
   app.innerHTML = `<main class="screen home">
     <div class="home-blob" aria-hidden="true"></div>
     <a class="gear" href="#/ustawienia" aria-label="Ustawienia">${ICON.gear}</a>
     <div class="home-title"><span class="eyebrow">Zapis wyników</span><h1>Kości</h1></div>
     <div class="home-art">${ICON.dice}</div>
     <nav class="home-actions">
+      ${damage}
       ${remind}
       ${cont}
       <button class="btn btn-big btn-primary" id="btn-new"><span>Nowa gra</span>${ICON.arrow('#FFFFFF')}</button>
       <a class="btn btn-big btn-outline" href="#/statystyki"><span>Statystyki</span>${ICON.stats}</a>
       <a class="btn btn-big btn-outline" href="#/historia"><span>Historia gier</span>${ICON.history}</a>
     </nav></main>`;
+  $('#damage-hide')?.addEventListener('click', () => {
+    if (outdated()) return;
+    db.damageHiddenAt = new Date().toISOString();
+    save();
+    renderHome();
+  });
   if (rem) {
     $('#remind-save').addEventListener('click', () => { saveBackup(); renderHome(); });
     $('#remind-hide').addEventListener('click', () => {
@@ -381,7 +462,7 @@ function renderPlayerRows() {
       <div class="pbox">
         <span class="pno" aria-hidden="true">${i + 1}</span>
         <input type="text" data-i="${i}" value="${esc(ng.names[i] || '')}" placeholder="Nazwa gracza" aria-label="Nazwa gracza ${i + 1}"
-          autocomplete="off" autocapitalize="words" spellcheck="false" maxlength="30" enterkeyhint="next" aria-expanded="false">
+          autocomplete="off" autocapitalize="words" spellcheck="false" maxlength="${MAX_NAME}" enterkeyhint="next" aria-expanded="false">
         <button class="ptoggle" data-i="${i}" tabindex="-1" aria-label="Pokaż graczy, którzy grali wcześniej">${ICON.chevron()}</button>
       </div>
       <p class="perr"${err ? '' : ' hidden'}>${esc(err)}</p>
@@ -607,9 +688,11 @@ function renderGame() {
     lowBar = `<div class="sec"><button class="sec-bar" id="sec-low" aria-expanded="${ui.bottomOpen}">
       <span class="sec-inner">${ui.bottomOpen ? CHEV_DOWN : CHEV_RIGHT}<span class="sec-title">Dół</span></span></button></div>`;
   } else {
-    const missing = g.playerIds.filter((pid) => topCount(g, pid) < 3).map(playerName).join(', ');
+    const missing = g.playerIds.filter((pid) => topCount(g, pid) < 3).map(playerName);
+    // przy wielu graczach pełna lista zajmowałaby pół ekranu
+    const who = missing.length > 3 ? `${missing.slice(0, 2).join(', ')} i jeszcze ${missing.length - 2}` : missing.join(', ');
     lowBar = `<div class="sec"><div class="sec-bar locked"><span class="sec-inner">${LOCK_BAR}
-      <span class="sec-col"><span class="sec-title">Dół</span><span class="sec-note">Rozwinie się, gdy każdy gracz ma 3 wyniki z góry (brakuje: ${esc(missing)})</span></span></span></div></div>`;
+      <span class="sec-col"><span class="sec-title">Dół</span><span class="sec-note">Rozwinie się, gdy każdy gracz ma 3 wyniki z góry (brakuje: ${esc(who)})</span></span></span></div></div>`;
   }
 
   const rows = t.head + topBar + (ui.topOpen ? t.topRows : '') + t.topSum +
@@ -661,16 +744,12 @@ window.addEventListener('resize', setSectionWidth);
    ========================================================= */
 let sheet = null;   // { el, pi, f, str, fresh, onKey, closing }
 
-/* Otwarty panel ma własny wpis w historii przeglądarki, więc „wstecz” zamyka tylko panel.
-   Zamknięcie z poziomu aplikacji cofa ten wpis, a panel znika w obsłudze „popstate”. */
-const onSheetEntry = () => !!(history.state && history.state.sheet);
 function dismissSheet() {
   if (!sheet || sheet.closing) return;
   if (!onSheetEntry()) return closeSheet();
   sheet.closing = true;
   history.back();
 }
-window.addEventListener('popstate', () => { if (!onSheetEntry()) closeSheet(); });
 
 function openSheet(pi, f) {
   if (outdated()) return;
@@ -862,6 +941,22 @@ const zwyciestwLabel = (n) => {
   return d >= 2 && d <= 4 && (dd < 12 || dd > 14) ? 'zwycięstwa' : 'zwycięstw';
 };
 
+/* Zwycięstwa graczy ids w podanych grach. Remis na 1. miejscu nie jest zwycięstwem nikogo;
+   others = wygrane graczy spoza ids; best = najwyższa liczba zwycięstw w ids. */
+function countWins(games, ids) {
+  const wins = Object.fromEntries(ids.map((id) => [id, 0]));
+  let ties = 0, others = 0;
+  for (const g of games) {
+    const totals = g.playerIds.map((pid) => score(g.scores[pid]).all);
+    const max = Math.max(...totals);
+    const top = g.playerIds.filter((pid, i) => totals[i] === max);
+    if (top.length > 1) ties += 1;
+    else if (ids.includes(top[0])) wins[top[0]] += 1;
+    else others += 1;
+  }
+  return { wins, ties, others, best: Math.max(...ids.map((id) => wins[id])) };
+}
+
 function statsTabs(active) {
   return `<nav class="tabs" aria-label="Rodzaj statystyk">
     <a href="#/statystyki" class="tab${active === 'gracz' ? ' on' : ''}"${active === 'gracz' ? ' aria-current="page"' : ''}>Gracz</a>
@@ -935,15 +1030,7 @@ function renderCompareBody(players) {
     body.innerHTML = '<div class="msg-card">Brak zakończonych gier w tym składzie.</div>';
     return;
   }
-  const wins = Object.fromEntries(sel.map((id) => [id, 0]));
-  let ties = 0;
-  for (const g of games) {
-    const totals = sel.map((id) => score(g.scores[id]).all);
-    const max = Math.max(...totals);
-    const top = sel.filter((id, i) => totals[i] === max);
-    if (top.length === 1) wins[top[0]] += 1; else ties += 1;   // remis na 1. miejscu nie jest zwycięstwem
-  }
-  const best = Math.max(...sel.map((id) => wins[id]));
+  const { wins, ties, best } = countWins(games, sel);
   const total = games.length;
   const cards = sel.map((id) => {
     const leader = best > 0 && wins[id] === best;
@@ -960,7 +1047,7 @@ function renderCompareBody(players) {
       <div><span class="ct-label">Gier w tym składzie</span><span class="ct-sub">Remisy: ${ties} (nie liczą się jako zwycięstwo)</span></div>
       <span class="ct-val">${total}</span>
     </div>
-    <h2 class="field-label" style="margin:16px 0 10px">Ilość zwycięstw</h2>
+    <h2 class="field-label" style="margin:16px 0 10px">Liczba zwycięstw</h2>
     <div class="win-list">${cards}</div>`;
 }
 
@@ -969,7 +1056,7 @@ function renderStatsBody() {
   const n = games.length;
   const body = $('#stats-body');
   if (!n) {
-    body.innerHTML = `<div class="tiles"><div class="tile wide tile-games"><span class="tile-label">Ilość gier</span><span class="tile-val">0</span></div></div>
+    body.innerHTML = `<div class="tiles"><div class="tile wide tile-games"><span class="tile-label">Liczba gier</span><span class="tile-val">0</span></div></div>
       <p class="empty-state">Ten gracz nie ma jeszcze zakończonych gier.<br>Statystyki liczone są tylko z zakończonych gier.</p>`;
     return;
   }
@@ -986,7 +1073,7 @@ function renderStatsBody() {
   }).join('');
 
   body.innerHTML = `<div class="tiles">
-      <div class="tile wide tile-games"><span class="tile-label">Ilość gier</span><span class="tile-val">${n}</span></div>
+      <div class="tile wide tile-games"><span class="tile-label">Liczba gier</span><span class="tile-val">${n}</span></div>
       <div class="tile tile-plain"><span class="tile-label">Średnia z góry</span><span class="tile-val">${fmtAvg(avgUp)}</span></div>
       <div class="tile tile-plain"><span class="tile-label">Średnia z dołu</span><span class="tile-val">${fmtAvg(avgDown)}</span></div>
       <div class="tile wide tile-avg"><span class="tile-label">Średnia punktów z gry</span><span class="tile-val">${fmtAvg(avgAll)}</span></div>
@@ -1138,21 +1225,10 @@ function renderHistoryList() {
   }).join('');
 }
 
-/* Karta „Zwycięstwa w tym składzie” (od 2 graczy w filtrze i co najmniej 1 pasującej gry).
-   Remis na 1. miejscu nie jest zwycięstwem nikogo; wygrana kogoś spoza filtra liczona jako „inni gracze”. */
+/* Karta „Zwycięstwa w tym składzie” (od 2 graczy w filtrze i co najmniej 1 pasującej gry). */
 function winsCard(games) {
   if (histChips.length < 2 || !games.length) return '';
-  const wins = Object.fromEntries(histChips.map((id) => [id, 0]));
-  let ties = 0, others = 0;
-  for (const g of games) {
-    const totals = g.playerIds.map((pid) => score(g.scores[pid]).all);
-    const max = Math.max(...totals);
-    const top = g.playerIds.filter((pid, i) => totals[i] === max);
-    if (top.length > 1) ties += 1;
-    else if (top[0] in wins) wins[top[0]] += 1;
-    else others += 1;
-  }
-  const best = Math.max(...histChips.map((id) => wins[id]));
+  const { wins, ties, others, best } = countWins(games, histChips);
   const rows = histChips.map((id) => {
     const lead = best > 0 && wins[id] === best;
     const pct = Math.round((wins[id] / games.length) * 100);
@@ -1188,9 +1264,23 @@ function renderPreview(id) {
    ========================================================= */
 function renderSettings() {
   const last = db.lastBackup ? esc(fmtDateTime(db.lastBackup)) : 'brak';
+  const loaded = db.loadedBackupAt ? `<span class="set-line" aria-hidden="true"></span>
+        <span class="set-desc">Wczytana z pliku z dnia</span>
+        <span class="set-val" id="loaded-backup">${esc(fmtDateTime(db.loadedBackupAt))}</span>` : '';
+  const damaged = damagedList();
+  const damageCards = damaged.map((x, i) => `<section class="set-card damage-card">
+        <h2 class="field-label">Uszkodzony zapis</h2>
+        <span class="set-val">${esc(fmtDateTime(x.at))}</span>
+        <span class="set-desc">${x.key === STORE_KEY
+    ? 'Tych danych aplikacja nie mogła odczytać i nie ma miejsca, żeby je zachować osobno. Zapisz je do pliku, a potem usuń. Dopiero wtedy aplikacja znowu będzie zapisywać gry i wczyta kopię danych.'
+    : 'Tych danych aplikacja nie mogła odczytać. Jeśli masz kopię danych, wczytaj ją na dole tego ekranu. Uszkodzony zapis możesz też zapisać do pliku, żeby spróbować go naprawić.'}</span>
+        <button class="btn btn-outline set-btn" data-dmg="file" data-i="${i}">${ICON.download} Zapisz do pliku</button>
+        <button class="btn btn-delete" data-dmg="del" data-i="${i}">${ICON.trash} Usuń zapis</button>
+      </section>`).join('');
   app.innerHTML = `<main class="screen">
     ${topbar('Ustawienia')}
     <div class="scroll" style="padding-top:8px;gap:14px">
+      ${damageCards}
       <section class="set-card">
         <h2 class="field-label">Miejsce zapisu danych</h2>
         <span class="set-val">Pamięć aplikacji</span>
@@ -1198,7 +1288,9 @@ function renderSettings() {
       </section>
       <section class="set-card">
         <h2 class="field-label">Ostatnia kopia danych</h2>
+        <span class="set-desc">Zapisana do pliku</span>
         <span class="set-val" id="last-backup">${last}</span>
+        ${loaded}
       </section>
       <section class="set-card">
         <h2 class="field-label">Wersja aplikacji</h2>
@@ -1218,6 +1310,46 @@ function renderSettings() {
     e.target.value = '';
     if (file) loadBackup(file);
   });
+  app.querySelectorAll('[data-dmg]').forEach((b) => b.addEventListener('click', () => {
+    const x = damaged[+b.dataset.i];
+    if (b.dataset.dmg === 'file') downloadDamaged(x); else deleteDamaged(x);
+  }));
+}
+
+function downloadDamaged(x) {
+  const raw = localStorage.getItem(x.key);
+  if (raw === null) return renderSettings();   // usunięty w drugim oknie
+  downloadFile(`kosci-uszkodzone-${fileStamp(new Date(x.at))}.txt`, raw, 'text/plain');
+  toast('Zapisano uszkodzone dane do pliku');
+}
+async function deleteDamaged(x) {
+  const ok = await confirmDialog({
+    title: 'Usunąć uszkodzony zapis?',
+    text: 'Tego nie da się cofnąć. Obecni gracze i gry zostają bez zmian.',
+    ok: 'Usuń', danger: true
+  });
+  if (!ok || outdated()) return;
+  const same = localStorage.getItem(x.key) === lastRaw;
+  localStorage.removeItem(x.key);
+  // te same dane mogą jeszcze być pod głównym kluczem: zastępujemy je obecnymi, żeby błąd nie wrócił
+  if (same) { blockedAt = null; save(); }
+  renderSettings();
+  toast('Usunięto uszkodzony zapis');
+}
+
+/* Data w nazwie pliku: RRRR-MM-DD-GGMM */
+function fileStamp(d) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+}
+function downloadFile(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 
 /* Zapis kopii: gracze + zakończone gry (bez gry w toku), pobranie pliku .json */
@@ -1226,16 +1358,7 @@ function saveBackup() {
   const now = new Date();
   const games = finishedGames();
   const data = { app: BACKUP_APP, format: BACKUP_FORMAT, version: APP_VERSION, createdAt: now.toISOString(), players: db.players, games };
-  const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
-  const pad = (n) => String(n).padStart(2, '0');
-  const name = `kosci-kopia-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}.json`;
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  downloadFile(`kosci-kopia-${fileStamp(now)}.json`, JSON.stringify(data, null, 1), 'application/json');
   db.lastBackup = now.toISOString();
   save();
   const lb = $('#last-backup');
@@ -1246,29 +1369,44 @@ function saveBackup() {
 /* Identyfikatory trafiają do HTML: tylko litery, cyfry i myślnik (uid() tworzy litery i cyfry) */
 const validId = (id) => typeof id === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(id);
 
-/* Sprawdzenie, czy plik jest poprawną kopią danych */
+/* Data w zapisie ISO (np. 2026-12-01T10:00:00.000Z), która istnieje w kalendarzu */
+function validDate(v) {
+  const m = typeof v === 'string' && /^(\d{4})-(\d\d)-(\d\d)(T\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)?)?$/.exec(v);
+  return !!m && !Number.isNaN(Date.parse(v)) && +m[3] <= new Date(Date.UTC(+m[1], +m[2], 0)).getUTCDate();
+}
+/* Wynik w polu f: liczba całkowita do 3 cyfr, na dole nieujemna */
+const validScore = (v, f) => Number.isInteger(v) && Math.abs(v) < 10 ** MAX_DIGITS && (f < 6 || v >= 0);
+
+/* Sprawdzenie, czy plik jest poprawną kopią danych. Zwraca dane albo null. */
 function parseBackup(text) {
   let d;
   try { d = JSON.parse(text); } catch (e) { return null; }
-  if (!d || d.app !== BACKUP_APP || !Array.isArray(d.players) || !Array.isArray(d.games)) return null;
-  const ids = new Set();
+  if (!d || d.app !== BACKUP_APP || d.format !== BACKUP_FORMAT || !Array.isArray(d.players) || !Array.isArray(d.games)) return null;
+  const ids = new Set(), names = new Set(), gameIds = new Set();
   for (const p of d.players) {
-    if (!p || !validId(p.id) || typeof p.name !== 'string' || !norm(p.name)) return null;
+    if (!p || !validId(p.id) || typeof p.name !== 'string') return null;
+    const name = norm(p.name);
+    if (!name || name.length > MAX_NAME || ids.has(p.id) || names.has(nkey(name))) return null;
     ids.add(p.id);
+    names.add(nkey(name));
   }
   for (const g of d.games) {
-    if (!g || !validId(g.id) || g.status !== 'finished' || typeof g.date !== 'string') return null;
+    if (!g || !validId(g.id) || gameIds.has(g.id) || g.status !== 'finished') return null;
+    gameIds.add(g.id);
+    // stare kopie mogą nie mieć finishedAt
+    if (!validDate(g.date) || (g.finishedAt != null && !validDate(g.finishedAt))) return null;
     if (!Array.isArray(g.playerIds) || g.playerIds.length < MIN_PLAYERS || !g.scores) return null;
+    if (new Set(g.playerIds).size !== g.playerIds.length) return null;
     for (const pid of g.playerIds) {
       const s = g.scores[pid];
-      if (!ids.has(pid) || !Array.isArray(s) || s.length !== 15) return null;
-      if (!s.every((v) => typeof v === 'number' && Number.isFinite(v))) return null;
+      if (!ids.has(pid) || !Array.isArray(s) || s.length !== 15 || !s.every(validScore)) return null;
     }
   }
   return d;
 }
 
 async function loadBackup(file) {
+  if (blockedAt) { toast('Najpierw zapisz do pliku i usuń uszkodzony zapis'); return; }
   let text;
   try { text = await file.text(); } catch (e) { toast('Nie udało się odczytać pliku'); return; }
   const d = parseBackup(text);
@@ -1285,16 +1423,18 @@ async function loadBackup(file) {
     games: d.games.map((g) => ({ id: g.id, date: g.date, finishedAt: g.finishedAt || g.date, status: 'finished', playerIds: g.playerIds.slice(), scores: g.scores })),
     lastBackup: db.lastBackup,                // data ostatniej kopii zmienia się tylko przy zapisie
     // wczytane gry są już w pliku, więc przypomnienie nie liczy ich jako niezapisanych
-    loadedBackupAt: time(d.createdAt) ? d.createdAt : new Date().toISOString()
+    loadedBackupAt: validDate(d.createdAt) ? d.createdAt : new Date().toISOString()
   };
+  if (damagedList().length) db.damageHiddenAt = new Date().toISOString();   // dane są już odtworzone
   save();
+  renderSettings();
   toast(`Wczytano kopię: ${gierLabel(db.games.length)}`);
 }
 
 /* =========================================================
    12. Start
    ========================================================= */
-if (onSheetEntry()) history.back();   // odświeżenie przy otwartym panelu zostawia zbędny wpis
+if (onSheetEntry()) history.back();   // odświeżenie przy otwartym panelu lub oknie zostawia zbędny wpis
 route();
 
 if ('serviceWorker' in navigator) {
