@@ -1,6 +1,6 @@
 /* Service worker – działanie offline.
    Po każdej zmianie plików aplikacji podnieś numer wersji, żeby telefony pobrały nową wersję. */
-const CACHE = 'kosci-v7';
+const CACHE = 'kosci-v8';
 const ASSETS = [
   './',
   './index.html',
@@ -16,13 +16,13 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map((url) => new Request(url, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('kosci-') && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });

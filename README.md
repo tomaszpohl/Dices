@@ -8,7 +8,6 @@ Aplikacja PWA (działa na telefonie, także offline) do zapisywania wyników gry
 2. Nazwa, np. `kosci`. Widoczność: **Public** (na darmowym koncie GitHub Pages działa tylko dla publicznych repozytoriów). Kliknij **Create repository**.
 3. Na stronie nowego repozytorium kliknij link **uploading an existing file**.
 4. Przeciągnij **całą zawartość** folderu `kosci` (pliki i foldery `fonts`, `icons`, nie sam folder `kosci`) i kliknij **Commit changes**.
-   - Plik `.nojekyll` jest ukryty (zaczyna się od kropki). Jeśli system go nie pokazuje, możesz go pominąć – aplikacja zadziała i bez niego.
 5. Wejdź w **Settings → Pages**. W „Build and deployment” wybierz **Source: Deploy from a branch**, gałąź **main**, folder **/ (root)** i kliknij **Save**.
 6. Po 1–2 minutach na górze tej strony pojawi się adres aplikacji, np. `https://<twój-login>.github.io/kosci/`.
 
@@ -25,7 +24,7 @@ Po pierwszym otwarciu aplikacja działa bez internetu.
 
 1. Zmień pliki i **podnieś wersję** w `sw.js`:
    ```js
-   const CACHE = 'kosci-v8';   // było kosci-v7
+   const CACHE = 'kosci-v9';   // było kosci-v8
    ```
    Bez tego zainstalowane telefony zostaną przy starej wersji.
 2. W repozytorium: **Add file → Upload files**, przeciągnij zmienione pliki, **Commit changes**. GitHub Pages opublikuje je w 1–2 minuty.
@@ -42,11 +41,15 @@ Po pierwszym otwarciu aplikacja działa bez internetu.
 | `manifest.webmanifest` | opis aplikacji do instalacji (nazwa, ikony, kolory) |
 | `icons/` | ikony aplikacji |
 | `fonts/` | czcionki Sora i Inter (licencja OFL w `OFL-*.txt`) |
-| `.nojekyll` | wyłącza przetwarzanie plików przez GitHub Pages (Jekyll) |
+| `tests/`, `package.json` | testy automatyczne (aplikacja ich nie potrzebuje) |
 
 ## Test na komputerze
 
 W folderze aplikacji uruchom `python3 -m http.server 8000` i otwórz http://localhost:8000. Samo dwukrotne kliknięcie w `index.html` nie wystarczy.
+
+## Testy automatyczne
+
+Wymagają Node.js. Jednorazowo: `npm install` i `npx playwright install chromium`, potem `npm test`. Testy używają tylko zmyślonych danych.
 
 ## Dane
 
@@ -62,7 +65,10 @@ W folderze aplikacji uruchom `python3 -m http.server 8000` i otwórz http://loca
 - Tabela ma zwijane sekcje „Góra” i „Dół”. Góra zwija się sama po wypełnieniu wszystkich jej pól (pasek „Wszystko wpisane”) i można ją rozwinąć w każdej chwili; po usunięciu wyniku z góry zostaje tak, jak jest.
 - „Nie zrobiono” wpisuje 0. Wpisane pole można zmienić albo usunąć („Usuń wynik”, bez pytania) aż do zakończenia gry.
 - „Zakończ grę” jest aktywne po wypełnieniu wszystkich pól i pyta o potwierdzenie (po zakończeniu wyników nie można już poprawić); potem pokazuje się ranking (remisy dzielą miejsce).
-- Niedokończoną grę można kontynuować z ekranu głównego. Nowa gra przy niedokończonej pyta o jej porzucenie; porzucona gra jest usuwana.
+- Niedokończoną grę można kontynuować z ekranu głównego. Nowa gra przy niedokończonej pyta o jej porzucenie; porzucona gra jest usuwana dopiero po „Rozpocznij grę”.
+- „Zagraj jeszcze raz” na ekranie wyników zaczyna grę z tym samym składem i kolejnością.
+- Przycisk „wstecz” w telefonie zamyka panel wpisu. Na tabeli gry ekran nie gaśnie, jeśli telefon na to pozwala.
+- Przypomnienie o kopii na ekranie głównym: gdy 3 zakończone gry nie są w kopii albo minęło 30 dni i jest choć jedna taka gra.
 - Nazwy graczy są wymagane i nie mogą się powtarzać w jednej grze (wielkość liter bez znaczenia).
 - Statystyki liczone są tylko z zakończonych gier. Zakładka „Porównanie”: liczba zwycięstw wybranych graczy w grach rozegranych dokładnie w tym składzie (remis na 1. miejscu nie jest zwycięstwem).
 - Nowa gra startuje z 2 graczami; błędne nazwy pokazują czerwony pasek „Popraw nazwę gracza / nazwy graczy, aby rozpocząć grę”.

@@ -13,19 +13,23 @@ const LOW_NAMES = {
   F: 'Full', K: 'Kareta', P: 'Poker', Sz: 'Szansa'
 };
 const MIN_PLAYERS = 2, MAX_PLAYERS = 99, MAX_DIGITS = 3;
-const APP_VERSION = '1.3.1';
+const APP_VERSION = '1.4';
 const BACKUP_APP = 'kosci', BACKUP_FORMAT = 1;
 
 /* Struktura danych w localStorage:
    { players: [{ id, name }],
      games:   [{ id, date, finishedAt?, status: 'active' | 'finished', playerIds: [], scores: { [playerId]: [15 × liczba|null] } }],
-     lastBackup: data ISO ostatniego zapisu kopii do pliku | null }
+     lastBackup: data ISO ostatniego zapisu kopii do pliku | null,
+     loadedBackupAt?: data utworzenia ostatnio wczytanej kopii,
+     reminderHiddenAt?: kiedy ukryto przypomnienie o kopii }
    Porzucona gra jest usuwana – nie trafia do statystyk. */
+let lastRaw = null;   // zapis, który to okno ostatnio odczytało lub zapisało
 let db = load();
 
 function load() {
   try {
-    const d = JSON.parse(localStorage.getItem(STORE_KEY));
+    lastRaw = localStorage.getItem(STORE_KEY);
+    const d = JSON.parse(lastRaw);
     if (d && Array.isArray(d.players) && Array.isArray(d.games)) {
       if (!('lastBackup' in d)) d.lastBackup = null;
       return d;
@@ -34,9 +38,34 @@ function load() {
   return { players: [], games: [], lastBackup: null };
 }
 function save() {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); }
+  const raw = JSON.stringify(db);
+  try { localStorage.setItem(STORE_KEY, raw); lastRaw = raw; }
   catch (e) { toast('Nie udało się zapisać danych na urządzeniu'); }
 }
+/* Czy inne okno zmieniło dane? Jeśli tak, wczytuje je. */
+function reloadIfChanged() {
+  let raw;
+  try { raw = localStorage.getItem(STORE_KEY); } catch (e) { return false; }
+  if (raw === lastRaw) return false;
+  db = load();
+  return true;
+}
+/* Wywoływane przed każdą zmianą danych. true = dane były nieaktualne: ekran odświeżony, zmianę trzeba porzucić. */
+function outdated() {
+  if (!reloadIfChanged()) return false;
+  showOtherWindowChange();
+  return true;
+}
+function showOtherWindowChange() {
+  dismissSheet();
+  // formularza „Nowa gra” nie rysujemy od nowa, żeby nie skasować wpisanych nazw
+  if (location.hash !== '#/nowa') route();
+  toast('Dane zmieniły się w drugim oknie');
+}
+const refresh = () => { if (reloadIfChanged()) showOtherWindowChange(); };
+window.addEventListener('storage', (e) => { if (e.key === STORE_KEY || e.key === null) refresh(); });
+window.addEventListener('pageshow', refresh);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
 
 /* =========================================================
    2. Pomocnicze
@@ -84,6 +113,23 @@ const gameFilled = (g) => g.playerIds.reduce((a, pid) => a + score(g.scores[pid]
 /* Daty po polsku */
 const fmtDate = (iso) => new Date(iso).toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' });
 const fmtDateTime = (iso) => fmtDate(iso) + ', ' + new Date(iso).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+
+/* Przypomnienie o kopii: 3 zakończone gry spoza kopii albo 30 dni, zależnie od tego, co nastąpi wcześniej. */
+const REMIND_GAMES = 3, REMIND_DAYS = 30;
+const time = (iso) => Date.parse(iso) || 0;
+
+/* Zwraca { count } albo null. 30 dni liczy się od ostatniej kopii, a gdy jej nie było – od najstarszej gry. */
+function backupReminder(d, now) {
+  const covered = Math.max(time(d.lastBackup), time(d.loadedBackupAt));
+  const unsaved = d.games.filter((g) => g.status === 'finished' && time(g.finishedAt || g.date) > covered)
+    .map((g) => time(g.finishedAt || g.date));
+  if (!unsaved.length) return null;
+  const hidden = time(d.reminderHiddenAt);
+  if (hidden && !unsaved.some((t) => t > hidden)) return null;
+  const since = covered || Math.min(...unsaved);
+  if (unsaved.length < REMIND_GAMES && now - since < REMIND_DAYS * 864e5) return null;
+  return { count: unsaved.length };
+}
 
 /* Podświetlenie dopasowanego fragmentu nazwy (q = tekst już znormalizowany, małe litery) */
 function highlight(name, q, cls = '') {
@@ -171,6 +217,7 @@ function route() {
   closeSheet();
   document.querySelectorAll('.dialog-wrap').forEach((d) => d.remove());
   const [page, arg] = location.hash.replace(/^#\/?/, '').split('/');
+  syncWakeLock();
   switch (page) {
     case 'nowa': return renderNew();
     case 'gra': return activeGame() ? renderGame() : go('', true);
@@ -187,7 +234,12 @@ window.addEventListener('hashchange', route);
 /* =========================================================
    4. Ekran główny
    ========================================================= */
+let abandonId = null;   // gra, na której porzucenie użytkownik się zgodził (znika dopiero po „Rozpocznij grę”)
+
+const confirmAbandon = (ok, text) => confirmDialog({ title: 'Niedokończona gra', text, ok });
+
 function renderHome() {
+  abandonId = null;
   const g = activeGame();
   let cont = '';
   if (g) {
@@ -199,28 +251,46 @@ function renderHome() {
       <span class="progress" aria-hidden="true"><span style="width:${pct}%"></span></span>
       <span class="continue-names">${esc(names)}</span></a>`;
   }
+  const rem = backupReminder(db, Date.now());
+  let remind = '';
+  if (rem) {
+    const last = Math.max(time(db.lastBackup), time(db.loadedBackupAt));
+    const sameYear = new Date(last).getFullYear() === new Date().getFullYear();
+    const when = last ? 'Ostatnia: ' + new Date(last).toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: sameYear ? undefined : 'numeric' }) : 'Jeszcze nie było kopii';
+    remind = `<section class="remind" aria-label="Przypomnienie o kopii danych">
+      <div class="remind-text"><b>${gierLabel(rem.count)} bez kopii</b><span>${esc(when)}</span></div>
+      <button class="remind-save" id="remind-save">Zapisz</button>
+      <button class="remind-hide" id="remind-hide" aria-label="Ukryj do następnej zakończonej gry">${ICON.close}</button>
+    </section>`;
+  }
   app.innerHTML = `<main class="screen home">
     <div class="home-blob" aria-hidden="true"></div>
     <a class="gear" href="#/ustawienia" aria-label="Ustawienia">${ICON.gear}</a>
     <div class="home-title"><span class="eyebrow">Zapis wyników</span><h1>Kości</h1></div>
     <div class="home-art">${ICON.dice}</div>
     <nav class="home-actions">
+      ${remind}
       ${cont}
       <button class="btn btn-big btn-primary" id="btn-new"><span>Nowa gra</span>${ICON.arrow('#FFFFFF')}</button>
       <a class="btn btn-big btn-outline" href="#/statystyki"><span>Statystyki</span>${ICON.stats}</a>
       <a class="btn btn-big btn-outline" href="#/historia"><span>Historia gier</span>${ICON.history}</a>
     </nav></main>`;
+  if (rem) {
+    $('#remind-save').addEventListener('click', () => { saveBackup(); renderHome(); });
+    $('#remind-hide').addEventListener('click', () => {
+      if (outdated()) return;
+      db.reminderHiddenAt = new Date().toISOString();
+      save();
+      renderHome();
+    });
+  }
   $('#btn-new').addEventListener('click', async () => {
+    if (outdated()) return;
     const ag = activeGame();
     if (ag) {
-      const ok = await confirmDialog({
-        title: 'Niedokończona gra',
-        text: 'Masz niedokończoną grę. Porzucić ją i zacząć nową? Porzucona gra nie trafi do statystyk.',
-        ok: 'Porzuć i zacznij nową', danger: true
-      });
+      const ok = await confirmAbandon('Ustaw nową grę', 'Zacząć nową grę? Obecna zniknie dopiero po „Rozpocznij grę” i nie trafi do statystyk.');
       if (!ok) return;
-      db.games = db.games.filter((x) => x !== ag);
-      save();
+      abandonId = ag.id;
     }
     go('nowa');
   });
@@ -393,7 +463,7 @@ function showMenu(i, all = false) {
   requestAnimationFrame(() => menu.scrollIntoView({ block: 'nearest' }));
 }
 
-function startGame() {
+async function startGame() {
   hideMenu();
   const names = Array.from({ length: ng.count }, (_, i) => norm(ng.names[i] || ''));
   const errors = [];
@@ -416,14 +486,29 @@ function startGame() {
     return;
   }
   se.hidden = true;
+  reloadIfChanged();
+  const ag = activeGame();
+  if (ag && ag.id !== abandonId) {   // np. grę rozpoczęto w drugim oknie
+    const ok = await confirmAbandon('Porzuć i zacznij nową', 'Masz niedokończoną grę. Porzucić ją i zacząć nową? Porzucona gra nie trafi do statystyk.');
+    if (!ok) return;
+    abandonId = ag.id;
+    return startGame();
+  }
   const playerIds = names.map((n) => {
     let p = db.players.find((x) => nkey(x.name) === nkey(n));
     if (!p) { p = { id: uid(), name: n }; db.players.push(p); }
     return p.id;
   });
+  newGame(playerIds);
+}
+
+/* Zakłada grę w miejsce ewentualnej porzuconej i otwiera tabelę */
+function newGame(playerIds) {
   const scores = {};
   playerIds.forEach((id) => { scores[id] = Array(15).fill(null); });
+  db.games = db.games.filter((x) => x.status !== 'active');
   db.games.push({ id: uid(), date: new Date().toISOString(), status: 'active', playerIds, scores });
+  abandonId = null;
   save();
   go('gra', true);
 }
@@ -542,6 +627,7 @@ function renderGame() {
   setSectionWidth();
   if (scroll) { wrap.scrollTop = scroll.t; wrap.scrollLeft = scroll.l; }
   wrap.addEventListener('click', (e) => {
+    if (outdated()) return;
     if (e.target.closest('#sec-top')) { ui.topOpen = !ui.topOpen; save(); renderGame(); $('#sec-top').focus(); return; }
     if (e.target.closest('#sec-low')) { ui.bottomOpen = !ui.bottomOpen; save(); renderGame(); $('#sec-low').focus(); return; }
     const c = e.target.closest('.tcell[data-f]');
@@ -554,7 +640,7 @@ function renderGame() {
       text: 'Po zakończeniu gry wyników nie będzie można już poprawić.',
       ok: 'Zakończ grę'
     });
-    if (!ok) return;
+    if (!ok || outdated()) return;
     g.status = 'finished';
     g.finishedAt = new Date().toISOString();
     delete g.ui;
@@ -573,9 +659,21 @@ window.addEventListener('resize', setSectionWidth);
 /* =========================================================
    7. Wpis, zmiana i usunięcie wyniku (dolny panel)
    ========================================================= */
-let sheet = null;   // { el, pi, f, str, fresh, onKey }
+let sheet = null;   // { el, pi, f, str, fresh, onKey, closing }
+
+/* Otwarty panel ma własny wpis w historii przeglądarki, więc „wstecz” zamyka tylko panel.
+   Zamknięcie z poziomu aplikacji cofa ten wpis, a panel znika w obsłudze „popstate”. */
+const onSheetEntry = () => !!(history.state && history.state.sheet);
+function dismissSheet() {
+  if (!sheet || sheet.closing) return;
+  if (!onSheetEntry()) return closeSheet();
+  sheet.closing = true;
+  history.back();
+}
+window.addEventListener('popstate', () => { if (!onSheetEntry()) closeSheet(); });
 
 function openSheet(pi, f) {
+  if (outdated()) return;
   closeSheet();
   const g = activeGame();
   const pid = g.playerIds[pi];
@@ -606,22 +704,25 @@ function openSheet(pi, f) {
       <button class="btn btn-primary" data-act="save" id="sh-save">Zapisz</button>
     </div></div>`;
   document.body.appendChild(el);
+  history.pushState({ sheet: true }, '');
   sheet = { el, pi, f, isTop, str: cur === null ? '' : String(cur), fresh: cur !== null };
   updateDisplay();
 
   el.addEventListener('click', (e) => {
-    if (e.target === el) return closeSheet();
+    if (sheet.closing) return;
+    if (e.target === el) return dismissSheet();
     const k = e.target.closest('[data-k]');
     if (k && !k.disabled) return press(k.dataset.k);
     const a = e.target.closest('[data-act]');
     if (!a || a.disabled) return;
-    if (a.dataset.act === 'close') closeSheet();
+    if (a.dataset.act === 'close') dismissSheet();
     if (a.dataset.act === 'zero') commit(0);
     if (a.dataset.act === 'save') commit(Number(sheet.str));
     if (a.dataset.act === 'remove') commit(null);
   });
   sheet.onKey = (e) => {
-    if (e.key === 'Escape') { e.preventDefault(); closeSheet(); }
+    if (sheet.closing) return;
+    if (e.key === 'Escape') { e.preventDefault(); dismissSheet(); }
     else if (/^[0-9]$/.test(e.key)) { e.preventDefault(); press(e.key); }
     else if (e.key === '-' && sheet.isTop) { e.preventDefault(); press('-'); }
     else if (e.key === 'Backspace') { e.preventDefault(); press('del'); }
@@ -661,13 +762,14 @@ function updateDisplay() {
 
 /* v = liczba (zapis) albo null (usunięcie wyniku) */
 function commit(v) {
+  if (outdated()) return;
   const g = activeGame();
   const wasTopFull = allTopFilled(g);
   g.scores[g.playerIds[sheet.pi]][sheet.f] = v === null ? null : (v === 0 ? 0 : v);   // bez „−0”
   updateSections(g, wasTopFull);
   save();
-  closeSheet();
   renderGame();
+  dismissSheet();
 }
 
 function closeSheet() {
@@ -679,6 +781,28 @@ function closeSheet() {
   const cell = $(`.tcell[data-p="${pi}"][data-f="${f}"]`);
   if (cell) cell.focus({ preventScroll: true });
 }
+
+/* Ekran nie gaśnie, gdy widać tabelę gry. Telefon może odmówić (np. słaba bateria) – gramy wtedy bez tego. */
+let wakeLock = null, wakeAsking = false;
+const wakeWanted = () => location.hash === '#/gra' && !!activeGame() && document.visibilityState === 'visible';
+async function syncWakeLock() {
+  if (!('wakeLock' in navigator)) return;
+  if (!wakeWanted()) {
+    if (wakeLock) { const l = wakeLock; wakeLock = null; l.release().catch(() => {}); }
+    return;
+  }
+  if (wakeLock || wakeAsking) return;
+  wakeAsking = true;
+  try {
+    const l = await navigator.wakeLock.request('screen');
+    wakeLock = l;
+    l.addEventListener('release', () => { if (wakeLock === l) wakeLock = null; });
+  } catch (e) { /* odmowa – spróbujemy przy następnym dotknięciu */ }
+  wakeAsking = false;
+  if (!wakeWanted()) syncWakeLock();
+}
+document.addEventListener('visibilitychange', syncWakeLock);
+document.addEventListener('pointerdown', syncWakeLock);
 
 /* =========================================================
    8. Wyniki zakończonej gry
@@ -710,7 +834,20 @@ function renderResults(id) {
       <div role="list" class="rank-list">${cards}</div>
       ${hasTie ? '<p class="date">Remis: gracze z tym samym wynikiem dzielą miejsce.</p>' : ''}
     </div>
-    <footer class="footer"><a class="btn btn-primary" href="#/">Ekran główny</a></footer></main>`;
+    <footer class="footer">
+      <button class="btn btn-primary" id="rematch">Zagraj jeszcze raz</button>
+      <p class="note">Ten sam skład i kolejność, od razu tabela</p>
+      <a class="btn btn-outline" href="#/">Ekran główny</a>
+    </footer></main>`;
+  $('#rematch').addEventListener('click', async () => {
+    if (outdated()) return;
+    const ag = activeGame();   // możliwe po powrocie „wstecz” do starych wyników
+    if (ag) {
+      const ok = await confirmAbandon('Porzuć i zagraj', 'Masz niedokończoną grę. Porzucić ją i zagrać tym składem? Porzucona gra nie trafi do statystyk.');
+      if (!ok || outdated()) return;
+    }
+    newGame(g.playerIds.slice());
+  });
 }
 
 /* =========================================================
@@ -1085,6 +1222,7 @@ function renderSettings() {
 
 /* Zapis kopii: gracze + zakończone gry (bez gry w toku), pobranie pliku .json */
 function saveBackup() {
+  reloadIfChanged();
   const now = new Date();
   const games = finishedGames();
   const data = { app: BACKUP_APP, format: BACKUP_FORMAT, version: APP_VERSION, createdAt: now.toISOString(), players: db.players, games };
@@ -1105,6 +1243,9 @@ function saveBackup() {
   toast(`Zapisano kopię: ${gierLabel(games.length)}`);
 }
 
+/* Identyfikatory trafiają do HTML: tylko litery, cyfry i myślnik (uid() tworzy litery i cyfry) */
+const validId = (id) => typeof id === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(id);
+
 /* Sprawdzenie, czy plik jest poprawną kopią danych */
 function parseBackup(text) {
   let d;
@@ -1112,11 +1253,11 @@ function parseBackup(text) {
   if (!d || d.app !== BACKUP_APP || !Array.isArray(d.players) || !Array.isArray(d.games)) return null;
   const ids = new Set();
   for (const p of d.players) {
-    if (!p || typeof p.id !== 'string' || typeof p.name !== 'string' || !norm(p.name)) return null;
+    if (!p || !validId(p.id) || typeof p.name !== 'string' || !norm(p.name)) return null;
     ids.add(p.id);
   }
   for (const g of d.games) {
-    if (!g || typeof g.id !== 'string' || g.status !== 'finished' || typeof g.date !== 'string') return null;
+    if (!g || !validId(g.id) || g.status !== 'finished' || typeof g.date !== 'string') return null;
     if (!Array.isArray(g.playerIds) || g.playerIds.length < MIN_PLAYERS || !g.scores) return null;
     for (const pid of g.playerIds) {
       const s = g.scores[pid];
@@ -1138,10 +1279,13 @@ async function loadBackup(file) {
     ok: 'Wczytaj', danger: true
   });
   if (!ok) return;
+  reloadIfChanged();
   db = {
     players: d.players.map((p) => ({ id: p.id, name: norm(p.name) })),
     games: d.games.map((g) => ({ id: g.id, date: g.date, finishedAt: g.finishedAt || g.date, status: 'finished', playerIds: g.playerIds.slice(), scores: g.scores })),
-    lastBackup: db.lastBackup                 // data ostatniej kopii zmienia się tylko przy zapisie
+    lastBackup: db.lastBackup,                // data ostatniej kopii zmienia się tylko przy zapisie
+    // wczytane gry są już w pliku, więc przypomnienie nie liczy ich jako niezapisanych
+    loadedBackupAt: time(d.createdAt) ? d.createdAt : new Date().toISOString()
   };
   save();
   toast(`Wczytano kopię: ${gierLabel(db.games.length)}`);
@@ -1150,6 +1294,7 @@ async function loadBackup(file) {
 /* =========================================================
    12. Start
    ========================================================= */
+if (onSheetEntry()) history.back();   // odświeżenie przy otwartym panelu zostawia zbędny wpis
 route();
 
 if ('serviceWorker' in navigator) {
