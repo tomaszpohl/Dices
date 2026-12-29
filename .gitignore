@@ -8,3 +8,5 @@ Thumbs.db
 .env
 # zależności testów
 node_modules/
+# paczki z nowymi wersjami
+*.zip
