@@ -28,7 +28,7 @@ Po pierwszym otwarciu aplikacja działa bez internetu.
    const APP_VERSION = '1.6';      // app.js, było 1.5 (widać go w Ustawieniach)
    ```
    Bez zmiany `CACHE` zainstalowane telefony zostaną przy starej wersji.
-2. W repozytorium: **Add file → Upload files**, przeciągnij zmienione pliki, **Commit changes**. GitHub Pages opublikuje je w 1–2 minuty.
+2. Uruchom `npm test`. Jeśli testy przejdą, zapisz zmiany w git i wyślij je na gałąź `main` (`git push`). GitHub Pages opublikuje je w kilka minut. Pełna procedura wydania jest w dokumentach projektu, poza repozytorium.
 3. Na telefonie zamknij i otwórz aplikację (czasem dwa razy), żeby wczytała nową wersję.
 
 ## Zawartość
